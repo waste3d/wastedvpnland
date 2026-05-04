@@ -1,17 +1,55 @@
 import React, { useState, useEffect } from 'react';
 import { Shield, Zap, Globe, Check, ArrowRight, X, Copy, ExternalLink } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
+import emailjs from '@emailjs/browser';
 
 const App = () => {
   const [modalOpen, setModalOpen] = useState(false);
   const [selectedPlan, setSelectedPlan] = useState(null);
   const [paymentStep, setPaymentStep] = useState('selection'); // selection, processing, success
   const [email, setEmail] = useState('');
+  const [vpnLink, setVpnLink] = useState(''); // Состояние для хранения полученного ключа
 
   const plans = [
     { id: '1month', name: 'Стандарт', price: 99, duration: '30 дней', features: ['Безлимитный трафик', 'До 5 устройств', 'Все локации'] },
     { id: '3months', name: 'Премиум', price: 220, duration: '90 дней', features: ['Приоритетная скорость', 'Любое количество устройств', 'Поддержка 24/7'], popular: true },
   ];
+
+  // Функция отправки Email через EmailJS
+  const sendEmail = (targetEmail, link) => {
+    const templateParams = {
+      to_email: targetEmail,
+      vpn_link: link,
+    };
+
+    emailjs.send(
+      'service_2dxzs5g',   // Замени на свой Service ID
+      'template_ryie8tk',  // Замени на свой Template ID
+      templateParams,
+      'ruIxqrK18Obh1w9-T'    // Замени на свой Public Key
+    )
+    .then(() => console.log('Email sent!'))
+    .catch((err) => console.error('Email error:', err));
+  };
+
+  // Функция проверки статуса платежа
+  const checkPaymentStatus = async (txId) => {
+    try {
+      const response = await fetch(`https://wastedvpn.ru/api/check-status?tx_id=${txId}`);
+      const data = await response.json();
+
+      if (data.status === 'CONFIRMED') {
+        setVpnLink(data.vpn_link);
+        setPaymentStep('success');
+        sendEmail(email, data.vpn_link); // Отправляем письмо при успехе
+      } else {
+        // Опрашиваем каждые 3 секунды, если еще не оплачено
+        setTimeout(() => checkPaymentStatus(txId), 3000);
+      }
+    } catch (e) {
+      console.error("Status check error", e);
+    }
+  };
 
   const handlePay = async () => {
     if (!email) return alert('Введите Email');
@@ -27,8 +65,10 @@ const App = () => {
         const data = await response.json();
         
         if (data.url) {
-            // Перенаправляем пользователя на оплату
-            window.location.href = data.url;
+            // Запускаем проверку статуса в фоне
+            checkPaymentStatus(data.transactionId);
+            // Открываем страницу оплаты в новом окне, чтобы сохранить состояние сайта
+            window.open(data.url, '_blank');
         } else {
             alert('Ошибка при создании платежа');
             setPaymentStep('selection');
@@ -42,7 +82,7 @@ const App = () => {
   return (
     <div className="min-h-screen bg-[#050505] text-white font-sans selection:bg-indigo-500/30">
       {/* Background Glow */}
-      <div className="fixed top-0 left-1/2 -translate-x-1/2 w-[1000px] h-[600px] bg-indigo-600/10 blur-[120px] pointer-events-none" />
+      <div className="fixed top-0 left-1/2 -translate-x-1/2 w-[1000px] h dust-600px] bg-indigo-600/10 blur-[120px] pointer-events-none" />
 
       {/* Navigation */}
       <nav className="relative z-10 max-w-7xl mx-auto px-6 py-8 flex justify-between items-center">
@@ -190,8 +230,8 @@ const App = () => {
               {paymentStep === 'processing' && (
                 <div className="text-center py-12">
                   <div className="w-16 h-16 border-4 border-indigo-500 border-t-transparent rounded-full animate-spin mx-auto mb-6" />
-                  <h2 className="text-xl font-bold">Создаем платеж...</h2>
-                  <p className="text-zinc-500 mt-2">Вы будете перенаправлены на страницу оплаты</p>
+                  <h2 className="text-xl font-bold">Ожидаем оплату...</h2>
+                  <p className="text-zinc-500 mt-2 text-sm px-4">Пожалуйста, завершите платеж в открывшемся окне. Это окно обновится автоматически.</p>
                 </div>
               )}
 
@@ -203,8 +243,8 @@ const App = () => {
                   <h2 className="text-2xl font-bold mb-2">Оплачено!</h2>
                   <p className="text-zinc-400 mb-8 text-sm">Ваш ключ и инструкции отправлены на {email}</p>
                   <div className="p-4 bg-white/5 rounded-2xl border border-white/10 mb-6 flex items-center justify-between">
-                    <code className="text-xs text-indigo-400 truncate mr-2">vless://uuid@host:port...</code>
-                    <button onClick={() => alert('Скопировано')} className="text-zinc-500 hover:text-white"><Copy size={16}/></button>
+                    <code className="text-[10px] text-indigo-400 truncate mr-2">{vpnLink}</code>
+                    <button onClick={() => { navigator.clipboard.writeText(vpnLink); alert('Скопировано'); }} className="text-zinc-500 hover:text-white"><Copy size={16}/></button>
                   </div>
                   <button 
                     onClick={() => setModalOpen(false)}
