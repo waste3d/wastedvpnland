@@ -6,16 +6,15 @@ import emailjs from '@emailjs/browser';
 const App = () => {
   const [modalOpen, setModalOpen] = useState(false);
   const [selectedPlan, setSelectedPlan] = useState(null);
-  const [paymentStep, setPaymentStep] = useState('selection'); // selection, processing, success
+  const [paymentStep, setPaymentStep] = useState('selection'); 
   const [email, setEmail] = useState('');
-  const [vpnLink, setVpnLink] = useState(''); // Состояние для хранения полученного ключа
+  const [vpnLink, setVpnLink] = useState('');
 
   const plans = [
     { id: '1month', name: 'Стандарт', price: 99, duration: '30 дней', features: ['Безлимитный трафик', 'До 5 устройств', 'Все локации'] },
     { id: '3months', name: 'Премиум', price: 220, duration: '90 дней', features: ['Приоритетная скорость', 'Любое количество устройств', 'Поддержка 24/7'], popular: true },
   ];
 
-  // Функция отправки Email через EmailJS
   const sendEmail = (targetEmail, link) => {
     const templateParams = {
       to_email: targetEmail,
@@ -23,17 +22,19 @@ const App = () => {
     };
 
     emailjs.send(
-      'service_2dxzs5g',   // Замени на свой Service ID
-      'template_ryie8tk',  // Замени на свой Template ID
+      'service_2dxzs5g',   
+      'template_ryie8tk',  
       templateParams,
-      'ruIxqrK18Obh1w9-T'    // Замени на свой Public Key
+      'ruIxqrK18Obh1w9-T'    
     )
     .then(() => console.log('Email sent!'))
     .catch((err) => console.error('Email error:', err));
   };
 
-  // Функция проверки статуса платежа
+  // ИСПРАВЛЕННАЯ ФУНКЦИЯ ПРОВЕРКИ С РЕКУРСИЕЙ ПРИ ОШИБКАХ
   const checkPaymentStatus = async (txId) => {
+    if (!txId) return;
+
     try {
       const response = await fetch(`https://wastedvpn.ru/api/check-status?tx_id=${txId}`);
       const data = await response.json();
@@ -41,18 +42,27 @@ const App = () => {
       if (data.status === 'CONFIRMED') {
         setVpnLink(data.vpn_link);
         setPaymentStep('success');
-        sendEmail(email, data.vpn_link); // Отправляем письмо при успехе
+        sendEmail(email, data.vpn_link);
       } else {
-        // Опрашиваем каждые 3 секунды, если еще не оплачено
+        // Если статус не CONFIRMED, пробуем снова через 3 секунды
         setTimeout(() => checkPaymentStatus(txId), 3000);
       }
     } catch (e) {
-      console.error("Status check error", e);
+      console.error("Status check error, retrying...", e);
+      // КРИТИЧНО: Если произошла ошибка сети, НЕ останавливаемся, а пробуем снова через 5 секунд
+      setTimeout(() => checkPaymentStatus(txId), 5000);
     }
   };
 
   const handlePay = async () => {
     if (!email) return alert('Введите Email');
+
+    // 1. Сразу открываем пустое окно (чтобы браузер не заблокировал его после await)
+    const paymentWindow = window.open('', '_blank');
+    if (paymentWindow) {
+        paymentWindow.document.write('<h1>Загрузка страницы оплаты...</h1>');
+    }
+
     setPaymentStep('processing');
     
     try {
@@ -64,16 +74,24 @@ const App = () => {
         
         const data = await response.json();
         
-        if (data.url) {
-            // Запускаем проверку статуса в фоне
+        if (data.url && data.transactionId) {
+            // 2. Устанавливаем окну реальный адрес оплаты
+            if (paymentWindow) {
+                paymentWindow.location.href = data.url;
+            } else {
+                // Если окно всё-таки заблокировано, пробуем открыть по старинке
+                window.open(data.url, '_blank');
+            }
+
+            // Запускаем бесконечный цикл проверки до успеха
             checkPaymentStatus(data.transactionId);
-            // Открываем страницу оплаты в новом окне, чтобы сохранить состояние сайта
-            window.open(data.url, '_blank');
         } else {
+            if (paymentWindow) paymentWindow.close();
             alert('Ошибка при создании платежа');
             setPaymentStep('selection');
         }
     } catch (e) {
+        if (paymentWindow) paymentWindow.close();
         alert('Ошибка связи с сервером');
         setPaymentStep('selection');
     }
@@ -81,8 +99,8 @@ const App = () => {
 
   return (
     <div className="min-h-screen bg-[#050505] text-white font-sans selection:bg-indigo-500/30">
-      {/* Background Glow */}
-      <div className="fixed top-0 left-1/2 -translate-x-1/2 w-[1000px] h dust-600px] bg-indigo-600/10 blur-[120px] pointer-events-none" />
+      {/* Background Glow - ИСПРАВЛЕНА ОПЕЧАТКА h-[600px] */}
+      <div className="fixed top-0 left-1/2 -translate-x-1/2 w-[1000px] h-[600px] bg-indigo-600/10 blur-[120px] pointer-events-none" />
 
       {/* Navigation */}
       <nav className="relative z-10 max-w-7xl mx-auto px-6 py-8 flex justify-between items-center">
@@ -103,7 +121,6 @@ const App = () => {
       {/* Hero Section */}
       <section className="relative z-10 max-w-7xl mx-auto px-6 pt-24 pb-32 text-center">
         <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}>
-         
           <h1 className="mt-8 text-6xl md:text-8xl font-black tracking-tighter leading-none">
             ИНТЕРНЕТ БЕЗ <br /> <span className="text-transparent bg-clip-text bg-gradient-to-r from-indigo-400 to-cyan-400">КОМПРОМИССОВ</span>
           </h1>
@@ -183,7 +200,7 @@ const App = () => {
         </div>
       </footer>
 
-      {/* Payment Modal */}
+      {/* Modal */}
       <AnimatePresence>
         {modalOpen && (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-6">
@@ -231,7 +248,7 @@ const App = () => {
                 <div className="text-center py-12">
                   <div className="w-16 h-16 border-4 border-indigo-500 border-t-transparent rounded-full animate-spin mx-auto mb-6" />
                   <h2 className="text-xl font-bold">Ожидаем оплату...</h2>
-                  <p className="text-zinc-500 mt-2 text-sm px-4">Пожалуйста, завершите платеж в открывшемся окне. Это окно обновится автоматически.</p>
+                  <p className="text-zinc-500 mt-2 text-sm px-4 leading-relaxed italic">Пожалуйста, завершите платеж в открывшемся окне. Это окно обновится автоматически сразу после подтверждения транзакции банком.</p>
                 </div>
               )}
 
@@ -241,14 +258,14 @@ const App = () => {
                     <Check size={40} />
                   </div>
                   <h2 className="text-2xl font-bold mb-2">Оплачено!</h2>
-                  <p className="text-zinc-400 mb-8 text-sm">Ваш ключ и инструкции отправлены на {email}</p>
-                  <div className="p-4 bg-white/5 rounded-2xl border border-white/10 mb-6 flex items-center justify-between">
-                    <code className="text-[10px] text-indigo-400 truncate mr-2">{vpnLink}</code>
-                    <button onClick={() => { navigator.clipboard.writeText(vpnLink); alert('Скопировано'); }} className="text-zinc-500 hover:text-white"><Copy size={16}/></button>
+                  <p className="text-zinc-400 mb-8 text-sm">Ваш ключ и инструкции отправлены на <span className="text-white font-bold">{email}</span></p>
+                  <div className="p-4 bg-white/5 rounded-2xl border border-white/10 mb-6 flex items-center justify-between overflow-hidden">
+                    <code className="text-[10px] text-indigo-400 truncate mr-2 block flex-1 text-left">{vpnLink}</code>
+                    <button onClick={() => { navigator.clipboard.writeText(vpnLink); alert('Скопировано'); }} className="text-zinc-500 hover:text-white p-2 shrink-0"><Copy size={16}/></button>
                   </div>
                   <button 
                     onClick={() => setModalOpen(false)}
-                    className="w-full py-4 bg-white text-black rounded-xl font-bold"
+                    className="w-full py-4 bg-white text-black rounded-xl font-bold hover:bg-zinc-200 transition-all"
                   >
                     Закрыть
                   </button>
